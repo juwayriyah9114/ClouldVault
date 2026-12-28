@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block title %}My vault — CloudVault{% endblock %}
+{% block content %}
+<section class="dashboard-heading">
+  <div>
+    <span class="eyebrow">YOUR PRIVATE SPACE</span>
+    <h1>Good to see you, {{ current_user.username }}.</h1>
+    <p>
+      Signed in as <strong>{{ current_user.username }}</strong>
+      {% if current_user.email %} · {{ current_user.email }}{% endif %}
+    </p>
+    <div class="dashboard-nav-links">
+      <a href="#bucket-inspector">Cloud Bucket Inspector</a>
+      <a href="#audit-history">Audit History</a>
+    </div>
+  </div>
+  <div class="dashboard-actions">
+    <div class="security-pill"><span>●</span> Vault protected</div>
+    <button class="button button-secondary" type="button" data-copy-text="{{ current_user.username }}" data-copy-label="Copy User ID">Copy User ID</button>
+    <form action="{{ url_for('auth.logout') }}" method="post" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button button-secondary" type="submit">Sign out</button>
+    </form>
+  </div>
+</section>
+
+<section class="upload-panel">
+  <div class="upload-copy">
+    <span class="upload-icon">↑</span>
+    <div>
+      <h2>Add a file to your vault</h2>
+      <p>Encrypted in memory before upload using your Encryption/Decryption PIN. Maximum file size: 16 MB.</p>
+    </div>
+  </div>
+  <form action="{{ url_for('files.upload') }}" method="post" enctype="multipart/form-data" class="upload-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="file-picker" for="file">
+      <span data-file-label>Choose a file</span>
+      <input id="file" name="file" type="file" required>
+    </label>
+    <div class="password-input">
+      <input id="upload-crypto-pin" name="crypto_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" placeholder="Crypto PIN" aria-label="Encryption / Decryption PIN" required>
+      <button class="password-toggle" type="button" data-password-toggle="upload-crypto-pin" aria-label="Show Encryption / Decryption PIN" title="Show Encryption / Decryption PIN">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <button class="button" type="submit">Encrypt &amp; Store</button>
+  </form>
+</section>
+
+<section class="content-section">
+  <div class="section-heading">
+    <div><h2>Your files</h2><p>{{ files|length }} protected file{{ '' if files|length == 1 else 's' }}</p></div>
+  </div>
+  {% if files %}
+    <div class="file-grid">
+      {% for file in files %}
+        <article class="stored-file">
+          <div class="file-card-top"><span class="file-icon">▤</span><span class="status-badge">Encrypted</span></div>
+          <h3 title="{{ file.original_filename }}">{{ file.original_filename }}</h3>
+          <p>Added {{ file.created_at.strftime('%b %d, %Y') }}</p>
+          <p>
+            <strong>SHA-256</strong>
+            {% if file.sha256_hex %}
+              <code title="{{ file.sha256_hex }}">{{ file.sha256_hex[:16] }}...</code>
+              <button class="button button-secondary" type="button" data-copy-text="{{ file.sha256_hex }}" data-copy-label="Copy Hash">Copy Hash</button>
+            {% else %}
+              <span>Unavailable</span>
+            {% endif %}
+          </p>
+          <p>
+            <strong>Integrity status</strong>
+            {% if file.id in mismatched_file_ids %}
+              <span class="audit-status status-failure">Tampered / Mismatch</span>
+            {% elif file.sha256_hex %}
+              <span class="audit-status status-success">Intact / Verified</span>
+            {% else %}
+              <span class="audit-status status-failure">Unverified / Legacy</span>
+            {% endif %}
+          </p>
+          <div class="file-actions">
+            <button class="download-link" type="button" data-decrypt-url="{{ url_for('files.download', file_id=file.id) }}" data-decrypt-filename="{{ file.original_filename }}">Decrypt &amp; download <span aria-hidden="true">↓</span></button>
+            <button class="delete-button" type="button" data-delete-url="{{ url_for('files.delete_file', file_id=file.id) }}" data-delete-filename="{{ file.original_filename }}">Delete</button>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state"><span class="empty-icon">▤</span><h3>Your vault is ready</h3><p>Files you encrypt and store will appear here.</p></div>
+  {% endif %}
+</section>
+
+<dialog class="delete-dialog" id="decrypt-dialog">
+  <form id="decrypt-file-form" method="post">
+    <h2>Decrypt &amp; download file</h2>
+    <p>Enter your Encryption / Decryption PIN to decrypt <strong data-decrypt-target-name></strong>.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="decrypt-crypto-pin">Encryption / Decryption PIN</label>
+    <div class="password-input">
+      <input id="decrypt-crypto-pin" name="crypto_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required>
+      <button class="password-toggle" type="button" data-password-toggle="decrypt-crypto-pin" aria-label="Show Encryption / Decryption PIN" title="Show Encryption / Decryption PIN">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="delete-dialog-actions">
+      <button class="button button-secondary" type="button" data-close-decrypt-dialog>Cancel</button>
+      <button class="button" type="submit">Decrypt &amp; Download</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="delete-dialog" id="delete-dialog">
+  <form id="delete-file-form" method="post">
+    <h2>Confirm file deletion</h2>
+    <p>Enter your separate Delete PIN to delete <strong data-delete-target-name></strong>.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="delete-pin">Delete PIN</label>
+    <div class="password-input">
+      <input id="delete-pin" name="delete_pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required>
+      <button class="password-toggle" type="button" data-password-toggle="delete-pin" aria-label="Show Delete PIN" title="Show Delete PIN">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="delete-dialog-actions">
+      <button class="button button-secondary" type="button" data-close-delete-dialog>Cancel</button>
+      <button class="delete-button" type="submit">Delete file</button>
+    </div>
+  </form>
+</dialog>
+
+<section class="content-section bucket-section" id="bucket-inspector">
+  <div class="section-heading">
+    <div><h2>Cloud Bucket Inspector</h2><p>Live object inventory from {{ config["S3_BUCKET"] }} — preview is limited to the first 64 encrypted bytes.</p></div>
+    <span class="audit-count">{{ bucket_objects|length }} raw object{{ '' if bucket_objects|length == 1 else 's' }}</span>
+  </div>
+  {% if bucket_objects %}
+    <div class="table-wrap">
+      <table class="bucket-table">
+        <thead><tr><th>UUID key</th><th>Encrypted byte size</th><th>Ciphertext preview · hex</th><th>Ciphertext preview · UTF-8 lossy</th></tr></thead>
+        <tbody>
+          {% for object in bucket_objects %}
+            <tr>
+              <td class="object-key">{{ object.key }}</td>
+              <td>{{ object.size }}</td>
+              <td><code>{{ object.hex_preview }}</code></td>
+              <td><code>{{ object.text_preview }}</code></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="inspector-note">Only ciphertext is stored in this bucket. Previews are raw bytes rendered as hex and lossy text; they are not decrypted.</p>
+  {% else %}
+    <div class="empty-state compact"><p>No objects are stored in the configured bucket yet. Upload a file to inspect its encrypted object.</p></div>
+  {% endif %}
+</section>
+
+<section class="content-section audit-section" id="audit-history">
+  <div class="section-heading"><div><h2>Audit history</h2><p>Recent account and file activity</p></div><span class="audit-count">Last {{ history|length }} events</span></div>
+  {% if history %}
+    <div class="table-wrap"><table><thead><tr><th>Activity</th><th>File</th><th>Status</th><th>Date &amp; time (UTC)</th></tr></thead><tbody>
+      {% for event in history %}
+        <tr><td class="action-name">{{ event.action.replace('_', ' ')|title }}</td><td>{{ event.filename or '—' }}</td><td><span class="audit-status status-{{ event.status|lower }}">{{ event.status|title }}</span></td><td>{{ event.timestamp.strftime('%b %d, %Y · %H:%M') }}</td></tr>
+      {% endfor %}
+    </tbody></table></div>
+  {% else %}
+    <div class="empty-state compact"><p>Your activity history will appear here.</p></div>
+  {% endif %}
+</section>
+{% endblock %}
